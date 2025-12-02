@@ -1,10 +1,12 @@
-import { RecursiveCharacterTextSplitter } from "langchain/text_splitter";
+import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters";
 import { PDFLoader } from "@langchain/community/document_loaders/fs/pdf";
-import * as cheerio from "cheerio";
 import { Pinecone } from "@pinecone-database/pinecone";
 import { EmbeddingService } from "@/app/lib/services/embedding.service";
 import { WebHookService } from "@/app/lib/services/webhook.service";
+import Firecrawl from "@mendable/firecrawl-js";
+import db from "../db";
 
+const firecrawl = new Firecrawl({ apiKey: process.env.FIRECRAWL_API_KEY });
 export type Document = {
   id: string;
   text: string;
@@ -17,44 +19,28 @@ export type Document = {
   };
 };
 
-const extractMainContent = ($: cheerio.CheerioAPI): string => {
-  // Content Selectors
-  const selectors = [
-    "main",
-    "article",
-    '[role="main"]',
-    ".content",
-    "#content",
-    ".post-content",
-    ".entry-content",
-    ".article-content",
-    ".markdown-body", // GitHub, documentation sites
-    ".prose", // Tailwind prose
-    ".post-body",
-    ".article-body",
-  ];
+function cleanContentForEmbedding(markdown: string): string {
+  let cleaned = markdown;
 
-  for (const selector of selectors) {
-    const element = $(selector);
-    if (element.length && element.text().trim().length > 200) {
-      return cleanText(element.text());
-    }
-  }
-  // Fallback to paragraphs
-  const paragraphs = $("p, h1, h2, h3, h4, h5, h6")
-    .map((index, element) => $(element).text().trim())
-    .get()
-    .filter((text) => text.length > 200)
-    .join("\n\n");
+  // Remove image references
+  cleaned = cleaned.replace(/!\[.*?\]\(.*?\)/g, "");
 
-  return paragraphs || $("body").text().trim();
-};
+  // Remove excessive newlines
+  cleaned = cleaned.replace(/\n{3,}/g, "\n\n");
 
-function cleanText(text: string): string {
-  return text
-    .replace(/\s+/g, " ") // Multiple spaces to single space
-    .replace(/\n\s*\n/g, "\n\n") // Multiple newlines to double newline
-    .trim();
+  // Remove HTML comments
+  cleaned = cleaned.replace(/<!--[\s\S]*?-->/g, "");
+
+  // Remove inline code formatting but keep the content
+  cleaned = cleaned.replace(/`([^`]+)`/g, "$1");
+
+  // Optionally remove code blocks (depends on your use case)
+  // cleaned = cleaned.replace(/```[\s\S]*?```/g, '');
+
+  // Trim
+  cleaned = cleaned.trim();
+
+  return cleaned;
 }
 
 export class IngestionService {
@@ -113,72 +99,85 @@ export class IngestionService {
     }));
   }
 
-  async processWebsite(url: string): Promise<Document[]> {
+  async processWebsite(url: string, agentId: string): Promise<Document[]> {
     console.log(`Processing website: ${url}`);
 
     try {
-      const response = await fetch(url, {
-        method: "GET",
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-          Accept:
-            "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
-          "Accept-Language": "en-US,en;q=0.5",
-          "Accept-Encoding": "gzip, deflate, br",
-          Connection: "keep-alive",
-          "Upgrade-Insecure-Requests": "1",
-        },
-        signal: AbortSignal.timeout(10000),
-        redirect: "follow",
-        cache: "no-store",
+      const scrapeResponse = await firecrawl.scrapeUrl(url, {
+        formats: ["markdown"],
+        onlyMainContent: true,
+        waitFor: 3000,
+        timeout: 60000,
       });
 
-      if (!response.ok) {
+      if (
+        !scrapeResponse.success ||
+        !scrapeResponse.markdown ||
+        scrapeResponse.markdown.length < 100
+      ) {
         throw new Error(
-          `Failed to fetch website: ${response.status} ${response.statusText}`,
+          `Error scraping url via Firecrawl: ${scrapeResponse.error || "Unknown error"}`,
         );
       }
 
-      // Check content type
-      const contentType = response.headers.get("content-type");
-      if (!contentType?.includes("text/html")) {
-        throw new Error(`Invalid content type: ${contentType}`);
+      const { markdown, metadata } = scrapeResponse;
+
+      const cleanupRules = {
+        "arstechnica.com": (text: string) => {
+          const startMarker = "Minimize to nav";
+          const endMarker = "Customize";
+
+          const startIdx = text.indexOf(startMarker);
+          const endIdx = text.indexOf(endMarker);
+
+          if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+            // Extract only the relevant middle section
+            text = text.substring(startIdx + startMarker.length, endIdx).trim();
+          }
+          return text;
+        },
+      };
+
+      const domain = new URL(scrapeResponse.metadata?.url).hostname.replace(
+        "www.",
+        "",
+      );
+
+      let cleanMD: string = "";
+
+      if (domain === "arstechnica.com") {
+        cleanMD = cleanupRules["arstechnica.com"](markdown);
       }
 
-      // Check content length (5MB limit)
-      const contentLength = response.headers.get("content-length");
-      if (contentLength && parseInt(contentLength) > 5 * 1024 * 1024) {
-        throw new Error("Content too large");
-      }
+      const cleanedContent = cleanContentForEmbedding(
+        cleanMD !== "" ? cleanMD : markdown,
+      );
 
-      const html = await response.text();
-
-      const $ = cheerio.load(html);
-
-      // Clean unwanted elements
-      $(
-        "script, style, nav, footer, .advertisement, .ads, .sidebar, .navigation, .menu, .header-menu",
-      ).remove();
-
-      const title = $("title").text().trim();
-      const content = extractMainContent($);
-
-      if (!content || content.length < 100) {
-        throw new Error("No content found");
-      }
       const document: Document = {
-        id: `${url}`,
-        text: content,
+        id: url,
+        text: cleanedContent,
         metadata: {
           source: url,
           type: "website" as const,
-          title: title || url,
+          title: metadata?.title || url,
           url: url,
         },
       };
+
+      await db.document.create({
+        data: {
+          source: url,
+          content: cleanedContent,
+          sourceType: "url",
+          title: metadata?.title || url,
+          url: url,
+          agentId: "testAgent",
+        },
+      });
+
       const documentArray = [];
       documentArray.push(document);
+
       return documentArray;
     } catch (error: any) {
       if (error.name === "AbortError") {
@@ -194,15 +193,30 @@ export class IngestionService {
   ): Promise<Document[]> {
     console.log(`Processing ${qaData.length} Q&A pairs`);
 
-    return qaData.map((qa, idx) => ({
-      id: `qa-${idx}`,
-      text: `Question: ${qa.question}\nAnswer: ${qa.answer}`,
-      metadata: {
-        source: "qa-import",
-        type: "qa" as const,
-        title: qa.question,
-      },
-    }));
+    const QnaList = await Promise.all(
+      qaData.map(async (qa, idx) => {
+        await db.document.create({
+          data: {
+            source: "qa-import",
+            content: `Question: ${qa.question}\nAnswer: ${qa.answer}`,
+            sourceType: "qna",
+            title: qa.question,
+            agentId: "testAgent",
+          },
+        });
+        return {
+          id: `qa-${idx}`,
+          text: `Question: ${qa.question}\nAnswer: ${qa.answer}`,
+          metadata: {
+            source: "qa-import",
+            type: "qa" as const,
+            title: qa.question,
+          },
+        };
+      }),
+    );
+
+    return QnaList;
   }
 
   async ingestDocuments(

@@ -120,6 +120,7 @@ export class EmbeddingService {
         model: "text-embedding-3-small",
         input: text,
         encoding_format: "float",
+        dimensions: 1024, // Need to ensure dimentionality due to Pinecone index constarints
       });
 
       const normalizedVector = normalizeVector(response.data[0].embedding);

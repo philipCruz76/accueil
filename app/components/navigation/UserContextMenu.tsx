@@ -19,16 +19,16 @@ type UserContextMenuProps = {
 };
 
 const UserContextMenu = ({ userSession }: UserContextMenuProps) => {
-    const router = useRouter();
+  const router = useRouter();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="flex focus:outline-none items-center gap-2 group cursor-pointer justify-start w-full">
         <Image
           src={userSession.image || "/icons/user-icon.svg"}
           alt="User Photo"
-          width={28}
-          height={28}
-          className="rounded-full focus:ring-0 cursor-pointer min-w-[32px] min-h-[32px] text-black group-hover:opacity-80 group-hover:scale-105 transition-all duration-100"
+          width={24}
+          height={24}
+          className="rounded-full focus:ring-0 cursor-pointer min-w-[24px] min-h-[24px] text-black group-hover:opacity-80 group-hover:scale-105 transition-all duration-100"
         />
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-[200px] h-[200px] flex flex-col justify-between dark:text-white ml-auto px-2 mr-[14px]">
@@ -43,23 +43,23 @@ const UserContextMenu = ({ userSession }: UserContextMenuProps) => {
           <Link href={"/"} className="flex w-full">
             Chat
           </Link>
-         
-          
         </DropdownMenuItem>
         <DropdownMenuItem>
           <Link href={"/account"} className="flex w-full">
             Account Settings
           </Link>
-          </DropdownMenuItem>
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
-          onSelect={() => authClient.signOut({
-            fetchOptions: {
-                onSuccess: ()=> {
-                    router.refresh()
-                }
-            }
-          })}
+          onSelect={() =>
+            authClient.signOut({
+              fetchOptions: {
+                onSuccess: () => {
+                  router.refresh();
+                },
+              },
+            })
+          }
           className="cursor-pointer"
         >
           <img

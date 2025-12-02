@@ -6,6 +6,7 @@ import {
 } from "@/app/lib/animation-utils";
 import { AnimatePresence, motion } from "framer-motion";
 import { useState, useCallback, useEffect } from "react";
+import { authClient } from "@/app/lib/auth-client";
 import { AnimatedToggleButton } from "@/app/components/ui/animated-toggle-button";
 import { useMobileMenuStore } from "@/app/lib/stores/mobileMenu-store";
 import NavItemDesktop from "@/app/components/navigation/NavItemDesktop";
@@ -15,10 +16,13 @@ const Sidebar = () => {
   const [isCollapsed, setIsCollapsed] = useState(true);
   const [isHovered, setIsHovered] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+  const { data } = authClient.useSession();
   const { isMobileMenuOpen, setIsMobileMenuOpen } = useMobileMenuStore();
   const toggleSidebar = useCallback(() => {
     setIsCollapsed(!isCollapsed);
   }, [isCollapsed]);
+
+  const user = data?.user;
 
   useEffect(() => {
     const checkMobile = () => {
@@ -78,7 +82,7 @@ const Sidebar = () => {
             {/** Mobile Menu Content */}
             <div className="pt-16 px-4">
               <NavItemMobile
-                href="/"
+                href="/dashboard"
                 icon="/icons/playground.svg"
                 text="Playground"
                 isAccordion={false}
@@ -112,7 +116,7 @@ const Sidebar = () => {
       <motion.div
         onHoverStart={() => setIsHovered(true)}
         onHoverEnd={() => setIsHovered(false)}
-        className=" hidden min-h-[100dvh] z-10  tablet:flex flex-col bg-gray-50 dark:bg-zinc-900 border-r border-gray-200 dark:border-zinc-800"
+        className=" hidden min-h-[100dvh] z-10 tablet:flex flex-col bg-gray-50 dark:bg-zinc-900 border-r border-gray-200 dark:border-zinc-800"
         initial={false}
         animate={isCollapsed && !isHovered ? "collapsed" : "expanded"}
         variants={sidebarVariants}
@@ -120,7 +124,7 @@ const Sidebar = () => {
         {/** Navigation Links */}
         <div className="flex-1 p-2 space-y-1 overflow-y-auto">
           <NavItemDesktop
-            href="/"
+            href={`/dashboard/${user?.id}/chatbots/`}
             icon="/icons/playground.svg"
             text="Playground"
             isCollapsed={isCollapsed && !isHovered}
@@ -147,15 +151,15 @@ const Sidebar = () => {
             isAccordion={true}
             accordionItems={[
               {
-                href: "/dashboard/temp-user/create-new-chatbot/sources/files",
+                href: `/dashboard/${user !== undefined ? user.id : "null"}/create-new-chatbot/sources/files`,
                 text: "Files",
               },
               {
-                href: "/dashboard/temp-user/create-new-chatbot/sources/website",
+                href: `/dashboard/${user !== undefined ? user.id : "null"}/create-new-chatbot/sources/website`,
                 text: "Website",
               },
               {
-                href: "/dashboard/temp-user/create-new-chatbot/sources/qna",
+                href: `/dashboard/${user !== undefined ? user.id : "null"}/create-new-chatbot/sources/qna`,
                 text: "Q&A",
               },
             ]}

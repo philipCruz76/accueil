@@ -1,14 +1,16 @@
 "use client";
 
 import { useDataSourcesStore } from "@/app/lib/stores/data-sources-store";
-import { formatFileSize } from "@/app/lib/utils";
+import { cn, formatFileSize } from "@/app/lib/utils";
 import { SourceType } from "./SourceType";
 import { useMemo } from "react";
 
 export default function AllSourcesPreview() {
   const { sources, getTotalSize } = useDataSourcesStore();
 
-  const totalSize = getTotalSize(sources);
+  const totalSize = useMemo(() => {
+    return getTotalSize(sources);
+  }, [sources]);
 
   // Use useMemo to efficiently compute rendered sources
   const renderedSources = useMemo(() => {
@@ -65,9 +67,17 @@ export default function AllSourcesPreview() {
           <div className="flex flex-col gap-4 border rounded-md p-4 bg-white">
             <div className="flex flex-row justify-between text-sm font-medium ">
               <span>Total Size</span>
-              <span>{formatFileSize(totalSize)} / 400 KB</span>
+              <span>{formatFileSize(totalSize)} / 400 KB </span>
             </div>
-            <button className="flex flex-row justify-center hover:cursor-pointer hover:bg-zinc-800 items-center gap-2 rounded-md bg-black text-white p-2 font-sans text-sm font-medium">
+            <button
+              disabled={totalSize / 1024 >= 400}
+              className={cn(
+                "flex flex-row justify-center  items-center gap-2 rounded-md  text-white p-2 font-sans text-sm font-medium",
+                totalSize / 1024 >= 400
+                  ? "bg-zinc-300 hover:cursor-not-allowed"
+                  : "bg-black hover:bg-zinc-800 hover:cursor-pointer ",
+              )}
+            >
               Train Agent
             </button>
           </div>

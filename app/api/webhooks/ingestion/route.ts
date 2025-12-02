@@ -4,17 +4,11 @@ import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(request: NextRequest) {
   try {
-    // Verify webhook secret
-    const secret = request.headers.get("X-Webhook-Secret");
-    if (secret !== process.env.WEBHOOK_SECRET) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
     const payload = await request.json();
     const { userId, agentId, jobId, event, data } = payload;
 
     await db.ingestionJob.update({
-      where: { id: jobId },
+      where: { id: jobId, agentId: agentId },
       data: {
         status: event.includes("completed")
           ? "completed"

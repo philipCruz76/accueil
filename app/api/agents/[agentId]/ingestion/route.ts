@@ -1,5 +1,6 @@
 import { auth } from "@/app/lib/auth";
 import db from "@/app/lib/db";
+import { Agent } from "@prisma/client";
 import { Client as QStashClient } from "@upstash/qstash";
 import { headers } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
@@ -13,7 +14,6 @@ export async function POST(
   { params }: { params: Promise<{ agentId: string }> },
 ) {
   try {
-    const nanoid = require("nanoid");
     const session = await auth.api.getSession({
       headers: await headers(),
     });
@@ -24,10 +24,11 @@ export async function POST(
 
     // Necessary data
     const userId = session.user.id;
-    const {agentId} = await params;
-    const formData = await request.formData();
-    const jobId = nanoid();
+    const { agentId } = await params;
+    const { url, qna } = await request.json();
 
+    {
+      /**  TODO -File INgestion
     const files = await Promise.all(
       (formData.getAll("files") as File[]).map(async (file) => ({
         name: file.name,
@@ -35,35 +36,51 @@ export async function POST(
         data: Buffer.from(await file.arrayBuffer()).toString("base64"),
       })),
     );
+*/
+    }
 
-    await db.ingestionJob.create({
-      data: {
-        id: jobId,
-        agentId: "test",
-        userId: "test",
-        status: "pending",
+    let agent: Agent | null;
+
+    agent = await db.agent.findUnique({
+      where: {
+        id: agentId,
       },
     });
 
+    if (!agent) {
+      agent = await db.agent.create({
+        data: {
+          name: agentId,
+          id: agentId,
+          userId: userId,
+          description: "Testing Agent",
+        },
+      });
+    }
+
+    const ingestionJob = await db.ingestionJob.create({
+      data: {
+        agentId: agent.id,
+        userId: userId,
+        status: "pending",
+      },
+    });
     // Publish to QStash
     const response = await qstash.publishJSON({
       url: `${process.env.NEXT_PUBLIC_APP_URL}/api/jobs/process-ingestion`,
       body: {
-        jobId,
+        jobId: ingestionJob.id,
         userId,
         agentId,
-        files,
-        urls: formData.get("urls")
-          ? JSON.parse(formData.get("urls") as string)
-          : [],
-        qa: formData.get("qa") ? JSON.parse(formData.get("qa") as string) : [],
+        qa: [qna ?? undefined],
+        urls: [url ?? undefined], // Wrap in array
       },
       retries: 3, // Automatic retries on failure
     });
 
     return NextResponse.json({
       success: true,
-      jobId,
+      jobId: ingestionJob.id,
       messageId: response.messageId,
     });
   } catch (error) {

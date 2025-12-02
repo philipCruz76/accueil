@@ -1,4 +1,4 @@
-import { FileText, Link } from "lucide-react";
+import { FileText, Link, MessageCircle } from "lucide-react";
 
 type SourceTypeProps = {
   type: "file" | "url" | "qna";
@@ -20,10 +20,17 @@ export const SourceType = ({ type, length, size }: SourceTypeProps) => {
             <Link className="w-4 h-4" /> {length} Link{length > 1 ? "s" : ""}
           </>
         )}
+        {type === "qna" && (
+          <>
+            <MessageCircle className="w-4 h-4" /> {length} Q&A{" "}
+            {length > 1 ? "s" : ""}
+          </>
+        )}
       </span>
       <span className="text-muted-foreground">
         {type === "file" && size}
         {type === "url" && size}
+        {type === "qna" && size}
       </span>
     </div>
   );

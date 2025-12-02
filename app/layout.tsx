@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/app/components/navigation/Navbar";
-import Sidebar from "@/app/components/navigation/Sidebar";
 import { Toaster } from "./components/ui/toaster";
 import { auth } from "./lib/auth";
 import { headers } from "next/headers";
@@ -38,12 +37,10 @@ export default async function RootLayout({
         <div className="flex flex-col">
           <Toaster />
           <Navbar userSession={session?.user} />
-          <div className="flex flex-1">
-            <Sidebar />
-            <main className="flex-1 overflow-y-sc bg-white tablet:pt-0 pt-[48px] dark:bg-zinc-900">
-              {children}
-            </main>
-          </div>
+
+          <main className="flex-1 overflow-y-sc bg-white tablet:pt-0 pt-[48px] dark:bg-zinc-900">
+            {children}
+          </main>
         </div>
       </body>
     </html>

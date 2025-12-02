@@ -131,9 +131,6 @@ export default function SourceFilteringSection({
         </div>
 
         {/* Selection Action Bar */}
-        {selectedSources.map((source, index) => (
-          <div key={index}>{source.name}</div>
-        ))}
         {selectedSources.length > 0 && (
           <div className="-translate-x-1/2 fixed bottom-10 left-[50%] z-50 w-fit rounded-md bg-black p-2 text-white ">
             <div className="mx-auto flex min-w-[350px] px-2 flex-wrap items-center justify-between gap-2 tablet:gap-4">
