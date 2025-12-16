@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import natural from "natural";
 import { normalizeVector } from "@/app/lib/utils";
+import { SparseEncoderType } from "../types/source.types";
 
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
@@ -87,16 +88,16 @@ export class SparseEmbeddingGenerator {
     return { indices, values };
   }
 
-  serialize(): string {
-    return JSON.stringify({
+  serialize(): SparseEncoderType {
+    return {
       vocabulary: Array.from(this.vocabulary.entries()),
       corpusSize: this.corpusSize,
       isFitted: this.isFitted,
-    });
+    };
   }
 
   deserialize(data: string): void {
-    const parsed = JSON.parse(data);
+    const parsed = JSON.parse(data) as SparseEncoderType;
     this.vocabulary = new Map(parsed.vocabulary);
     this.corpusSize = parsed.corpusSize;
     this.isFitted = parsed.isFitted;

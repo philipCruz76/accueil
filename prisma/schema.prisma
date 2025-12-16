@@ -1,12 +1,11 @@
 
 generator client {
-  provider = "prisma-client-js"
+  provider = "prisma-client"
+  output = "../prisma/generated"
 }
 
 datasource db {
   provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
 }
 
 model User {
@@ -91,6 +90,7 @@ model Agent {
   sparseEnconder SparseEncoder?
   ingestionJobs  IngestionJob[]
   documents      Document[]
+  documentHashes DocumentHashes[]
   conversations  Conversation[]
 
   @@index([userId, status, createdAt])
@@ -128,13 +128,15 @@ model Document {
   // Metadata
   source     String // File name or URL
   sourceType String // 'pdf' | 'text' | 'website' | 'qa'
-  title      String?
+  title      String
+  size       Int
   url        String?
   pageNumber Int?
   chunkIndex Int?
 
   // Vector storage reference
-  pinceconeId String? // Reference to Pinecone vector ID
+  pinceconeId String[] // Reference to Pinecone vector IDs
+  chunksCount Int?
 
   status    String   @default("pending") // 'pending' | 'processed' | 'failed'
   error     String?
@@ -142,8 +144,19 @@ model Document {
   updatedAt DateTime @updatedAt
 
   agent Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  documentHashes DocumentHashes[]
 
   @@index([agentId, sourceType, status, createdAt])
+}
+
+model DocumentHashes {
+  id String @id @default(cuid())
+  documentId String
+  hash String
+  agentId String 
+
+  agent Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
 }
 
 model IngestionJob {

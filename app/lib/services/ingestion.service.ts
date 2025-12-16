@@ -1,47 +1,10 @@
 import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters";
-import { PDFLoader } from "@langchain/community/document_loaders/fs/pdf";
 import { Pinecone } from "@pinecone-database/pinecone";
 import { EmbeddingService } from "@/app/lib/services/embedding.service";
 import { WebHookService } from "@/app/lib/services/webhook.service";
-import Firecrawl from "@mendable/firecrawl-js";
-import db from "../db";
-
-const firecrawl = new Firecrawl({ apiKey: process.env.FIRECRAWL_API_KEY });
-export type Document = {
-  id: string;
-  text: string;
-  metadata: {
-    source: string;
-    type: "pdf" | "text" | "website" | "qa";
-    title?: string;
-    url?: string;
-    pageNumber?: number;
-  };
-};
-
-function cleanContentForEmbedding(markdown: string): string {
-  let cleaned = markdown;
-
-  // Remove image references
-  cleaned = cleaned.replace(/!\[.*?\]\(.*?\)/g, "");
-
-  // Remove excessive newlines
-  cleaned = cleaned.replace(/\n{3,}/g, "\n\n");
-
-  // Remove HTML comments
-  cleaned = cleaned.replace(/<!--[\s\S]*?-->/g, "");
-
-  // Remove inline code formatting but keep the content
-  cleaned = cleaned.replace(/`([^`]+)`/g, "$1");
-
-  // Optionally remove code blocks (depends on your use case)
-  // cleaned = cleaned.replace(/```[\s\S]*?```/g, '');
-
-  // Trim
-  cleaned = cleaned.trim();
-
-  return cleaned;
-}
+import db from "@/app/lib/db";
+import { Document as DBDocument } from "@/prisma/generated/client";
+import { Document } from "@/app/lib/types/source.types";
 
 export class IngestionService {
   private pinecone: Pinecone;
@@ -55,168 +18,55 @@ export class IngestionService {
     });
     this.embeddingService = new EmbeddingService();
     this.textSplitter = new RecursiveCharacterTextSplitter({
-      chunkSize: 500,
-      chunkOverlap: 50,
+      chunkSize: 1000,
+      chunkOverlap: 100,
     });
     this.webhookservice = new WebHookService(webhookUrl);
   }
 
-  async processPDF(file: File): Promise<Document[]> {
-    console.log(`Processing PDF: ${file.name}`);
+  async prepareFileDocuments(document: DBDocument): Promise<Document[]> {
+    console.log(`Chunking document for training: ${document.source}`);
 
-    const arrayBuffer = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-    const blob = new Blob([buffer], { type: "application/pdf" });
-    const loader = new PDFLoader(blob);
-    const docs = await loader.load();
-
-    return docs.map((doc, idx) => ({
-      id: `${file.name}-page-${idx}`,
-      text: doc.pageContent,
-      metadata: {
-        source: file.name,
-        type: "pdf" as const,
-        title: file.name,
-        pageNumber: doc.metadata.loc?.pageNumber || idx + 1,
-      },
-    }));
-  }
-
-  async processTextFile(file: File): Promise<Document[]> {
-    console.log(`Processing text file: ${file.name}`);
-
-    const text = await file.text();
-    const chunks = await this.textSplitter.splitText(text);
+    const chunks = await this.textSplitter.splitText(document.content);
 
     return chunks.map((chunk, idx) => ({
-      id: `${file.name}-chunk-${idx}`,
+      id: `${document.title}-chunk-${idx}`,
       text: chunk,
       metadata: {
-        source: file.name,
+        source: document.source,
         type: "text" as const,
-        title: file.name,
+        title: document.title,
       },
     }));
   }
 
-  async processWebsite(url: string, agentId: string): Promise<Document[]> {
-    console.log(`Processing website: ${url}`);
+  prepareUrlDocument(document: DBDocument): Document {
+    console.log(`Preparing website: ${document.source}`);
 
-    try {
-      const scrapeResponse = await firecrawl.scrapeUrl(url, {
-        formats: ["markdown"],
-        onlyMainContent: true,
-        waitFor: 3000,
-        timeout: 60000,
-      });
-
-      if (
-        !scrapeResponse.success ||
-        !scrapeResponse.markdown ||
-        scrapeResponse.markdown.length < 100
-      ) {
-        throw new Error(
-          `Error scraping url via Firecrawl: ${scrapeResponse.error || "Unknown error"}`,
-        );
-      }
-
-      const { markdown, metadata } = scrapeResponse;
-
-      const cleanupRules = {
-        "arstechnica.com": (text: string) => {
-          const startMarker = "Minimize to nav";
-          const endMarker = "Customize";
-
-          const startIdx = text.indexOf(startMarker);
-          const endIdx = text.indexOf(endMarker);
-
-          if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
-            // Extract only the relevant middle section
-            text = text.substring(startIdx + startMarker.length, endIdx).trim();
-          }
-          return text;
-        },
-      };
-
-      const domain = new URL(scrapeResponse.metadata?.url).hostname.replace(
-        "www.",
-        "",
-      );
-
-      let cleanMD: string = "";
-
-      if (domain === "arstechnica.com") {
-        cleanMD = cleanupRules["arstechnica.com"](markdown);
-      }
-
-      const cleanedContent = cleanContentForEmbedding(
-        cleanMD !== "" ? cleanMD : markdown,
-      );
-
-      const document: Document = {
-        id: url,
-        text: cleanedContent,
-        metadata: {
-          source: url,
-          type: "website" as const,
-          title: metadata?.title || url,
-          url: url,
-        },
-      };
-
-      await db.document.create({
-        data: {
-          source: url,
-          content: cleanedContent,
-          sourceType: "url",
-          title: metadata?.title || url,
-          url: url,
-          agentId: "testAgent",
-        },
-      });
-
-      const documentArray = [];
-      documentArray.push(document);
-
-      return documentArray;
-    } catch (error: any) {
-      if (error.name === "AbortError") {
-        throw new Error(`Request timeout: ${url}`);
-      }
-      console.error(`Error scraping website ${url}: `, error);
-      throw new Error(`Error scraping website: ${url}`);
-    }
+    return {
+      id: document.id,
+      text: document.content,
+      metadata: {
+        source: document.source,
+        type: "website" as const,
+        title: document.title,
+        url: document.url!,
+      },
+    };
   }
 
-  async processQA(
-    qaData: { question: string; answer: string }[],
-  ): Promise<Document[]> {
-    console.log(`Processing ${qaData.length} Q&A pairs`);
+  prepareQnA(document: DBDocument): Document {
+    console.log(`Preparing Q&A pairs for embedding`);
 
-    const QnaList = await Promise.all(
-      qaData.map(async (qa, idx) => {
-        await db.document.create({
-          data: {
-            source: "qa-import",
-            content: `Question: ${qa.question}\nAnswer: ${qa.answer}`,
-            sourceType: "qna",
-            title: qa.question,
-            agentId: "testAgent",
-          },
-        });
-        return {
-          id: `qa-${idx}`,
-          text: `Question: ${qa.question}\nAnswer: ${qa.answer}`,
-          metadata: {
-            source: "qa-import",
-            type: "qa" as const,
-            title: qa.question,
-          },
-        };
-      }),
-    );
-
-    return QnaList;
+    return {
+      id: `qa-${document.id}`,
+      text: document.content,
+      metadata: {
+        source: "qa-import",
+        type: "qa" as const,
+        title: document.title,
+      },
+    };
   }
 
   async ingestDocuments(
@@ -325,8 +175,36 @@ export class IngestionService {
   ): Promise<void> {
     const enconder = this.embeddingService.getSparseEnconder();
     const serialized = enconder.serialize();
+    const serializedData = JSON.stringify(serialized);
 
-    //TODO: Save to Database
+    const exisitngEncoder = await db.sparseEncoder.findFirst({
+      where: {
+        agentId,
+      },
+    });
+
+    if (exisitngEncoder) {
+      await db.sparseEncoder.update({
+        where: {
+          agentId,
+        },
+        data: {
+          corpusSize: serialized.corpusSize,
+          vocabularySize: serialized.vocabulary.length,
+          data: serializedData,
+        },
+      });
+    } else {
+      await db.sparseEncoder.create({
+        data: {
+          corpusSize: serialized.corpusSize,
+          vocabularySize: serialized.vocabulary.length,
+          data: serializedData,
+          agentId: agentId,
+        },
+      });
+    }
+
     console.log(`Sparse enconder saved for user ${userId}, agent ${agentId}`);
   }
 

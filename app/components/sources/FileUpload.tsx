@@ -2,7 +2,8 @@ import { useDropzone } from "react-dropzone";
 import { Upload } from "lucide-react";
 import Image from "next/image";
 import { useDataSourcesStore } from "@/app/lib/stores/data-sources-store";
-import { generateDocumentId } from "@/app/lib/utils";
+import { fileToBase64 } from "@/app/lib/utils";
+import { toast } from "sonner";
 
 export default function FileUpload() {
   const { addSource } = useDataSourcesStore();
@@ -17,21 +18,53 @@ export default function FileUpload() {
     accept: {
       "text/plain": [".txt"],
       "application/pdf": [".pdf"],
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+        [".docx"],
     },
     maxFiles: 1, // max 1 file
     maxSize: 10 * 1024 * 1024, // max 10MB
     onDrop: (acceptedFiles) => {
-      // Add new files to the uploaded files list
-      acceptedFiles.map(async (file, index) =>
-        addSource({
-          id: await generateDocumentId(),
-          name: file.name,
-          src: file.webkitRelativePath,
-          type: "file",
-          size: file.size,
-          uploadedAt: new Date(Date.now()),
-        }),
-      );
+      // Upload files to Db and AWS then add files to the source list
+      acceptedFiles.map((file, index) => {
+        toast.promise(
+          (async () => {
+            const fileData = await fileToBase64(file);
+            const response = await fetch(`/api/agents/testAgent/ingestion`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                file: {
+                  name: file.name,
+                  type: file.type,
+                  data: fileData,
+                },
+              }),
+            });
+
+            const result = await response.json();
+            if (!result.success) {
+              return result;
+            }
+
+            addSource({
+              id: result.documentId,
+              name: file.name,
+              src: file.webkitRelativePath,
+              type: "file",
+              size: file.size,
+              uploadedAt: new Date(Date.now()),
+            });
+            return result;
+          })(),
+          {
+            loading: "Processing file...",
+            success: (data) => data.message,
+            error: (err) =>
+              err.message || "An error occurred while processing the document",
+          },
+        );
+      });
+
       console.log(acceptedFiles);
     },
   });
@@ -55,6 +88,7 @@ export default function FileUpload() {
 
     return `${baseClasses} border-gray-300 bg-gray-50 hover:border-gray-400 hover:bg-gray-100`;
   };
+
   return (
     <>
       <div className="flex w-full flex-row items-center justify-start gap-2 rounded-md border bg-amber-50 px-3 py-2.5 text-orange-700 leading-tight tracking-tight shadow-xs">
@@ -71,7 +105,13 @@ export default function FileUpload() {
         </span>
       </div>
       {/** Dropzone */}
-      <div {...getRootProps()} className={getDropzoneClassName()}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+        }}
+        {...getRootProps()}
+        className={getDropzoneClassName()}
+      >
         <input {...getInputProps()} />
         <div className="flex flex-col items-center gap-4">
           <div
@@ -122,7 +162,7 @@ export default function FileUpload() {
             </p>
           </div>
         </div>
-      </div>
+      </form>
     </>
   );
 }

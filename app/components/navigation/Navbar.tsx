@@ -4,18 +4,17 @@ import { useMobileMenuStore } from "@/app/lib/stores/mobileMenu-store";
 import { User } from "better-auth";
 import UserContextMenu from "./UserContextMenu";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 
 export const Navbar = ({ userSession }: { userSession: User | undefined }) => {
   const { data } = authClient.useSession();
-
-  const userId = data?.user.id;
   const { isMobileMenuOpen, setIsMobileMenuOpen } = useMobileMenuStore();
-  const router = useRouter();
 
   return (
     <nav className="flex justify-start items-center bg-white px-4 py-2 text-black border-b border-black/10 sticky top-0 z-20">
-      <Link href={`/`} className="text-xl w-full font-bold font-sans ">
+      <Link
+        href={`${data?.user ? "/dashboard" : "/"}`}
+        className="text-xl w-full font-bold font-sans "
+      >
         <h1>Accueil</h1>
       </Link>
 

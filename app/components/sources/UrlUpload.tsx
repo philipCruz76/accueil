@@ -4,8 +4,8 @@ import { useDataSourcesStore } from "@/app/lib/stores/data-sources-store";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import z from "zod/v3";
-import { generateId } from "ai";
+import { z } from "zod";
+import { toast } from "sonner";
 
 const formSchema = z.object({
   url: z.string().refine(
@@ -36,24 +36,34 @@ export default function UrlUpload() {
   });
 
   const urlUploadHandler = async (data: FormValues) => {
-    const response = await fetch(`/api/agents/testAgent/ingestion`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: data.url }),
-    });
+    toast.promise(
+      (async () => {
+        const response = await fetch(`/api/agents/testAgent/ingestion`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: data.url }),
+        });
 
-    const result = await response.json();
-
-    if (result.success) {
-      addSource({
-        id: generateId(),
-        name: data.url,
-        src: data.url,
-        type: "url",
-        size: 7000,
-        uploadedAt: new Date(),
-      });
-    }
+        const result = await response.json();
+        if (!result.success || !result.urlSize) {
+          return result;
+        }
+        addSource({
+          id: result.documentId,
+          name: data.url,
+          src: data.url,
+          type: "website",
+          size: result.urlSize,
+          uploadedAt: new Date(),
+        });
+        return result;
+      })(),
+      {
+        loading: "Processing and scraping URL data...",
+        success: (data) => data.message,
+        error: (err) => err.message || "An error occurred while processing URL",
+      },
+    );
   };
 
   return (

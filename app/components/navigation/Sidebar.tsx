@@ -82,30 +82,11 @@ const Sidebar = () => {
             {/** Mobile Menu Content */}
             <div className="pt-16 px-4">
               <NavItemMobile
-                href="/dashboard"
+                href={`/dashboard/${user?.id}/chatbots/`}
                 icon="/icons/playground.svg"
                 text="Playground"
                 isAccordion={false}
                 index={0}
-              />
-              <NavItemMobile
-                href="/"
-                icon="/icons/activity.svg"
-                text="Activity"
-                accordionItems={[
-                  { href: "/activity/chat-logs", text: "Chat Logs" },
-                  { href: "/activity/recent", text: "Recent" },
-                ]}
-                isAccordion={true}
-                index={1}
-              />
-              <NavItemMobile
-                href="/"
-                icon="/icons/sources.svg"
-                text="Sources"
-                isAccordion={true}
-                accordionItems={[{ href: "/sources/files", text: "Files" }]}
-                index={2}
               />
             </div>
           </motion.div>
@@ -130,40 +111,6 @@ const Sidebar = () => {
             isCollapsed={isCollapsed && !isHovered}
             isAccordion={false}
             index={0}
-          />
-          <NavItemDesktop
-            href="/"
-            icon="/icons/activity.svg"
-            text="Activity"
-            isCollapsed={isCollapsed && !isHovered}
-            isAccordion={true}
-            accordionItems={[
-              { href: "/activity/chat-logs", text: "Chat Logs" },
-              { href: "/activity/recent", text: "Recent" },
-            ]}
-            index={1}
-          />
-          <NavItemDesktop
-            href="/"
-            icon="/icons/sources.svg"
-            text="Sources"
-            isCollapsed={isCollapsed && !isHovered}
-            isAccordion={true}
-            accordionItems={[
-              {
-                href: `/dashboard/${user !== undefined ? user.id : "null"}/create-new-chatbot/sources/files`,
-                text: "Files",
-              },
-              {
-                href: `/dashboard/${user !== undefined ? user.id : "null"}/create-new-chatbot/sources/website`,
-                text: "Website",
-              },
-              {
-                href: `/dashboard/${user !== undefined ? user.id : "null"}/create-new-chatbot/sources/qna`,
-                text: "Q&A",
-              },
-            ]}
-            index={2}
           />
         </div>
       </motion.div>

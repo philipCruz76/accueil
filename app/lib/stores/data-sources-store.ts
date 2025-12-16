@@ -6,8 +6,9 @@ type DataSourcesStore = {
   addSource: (source: Source) => void;
   removeSources: (sources: Source[]) => void;
   updateSource: (source: Source) => void;
+  setSources: (sources: Source[]) => void;
   getSources: () => Source[];
-  getSourcesByType: (type: "url" | "file" | "qna") => Source[];
+  getSourcesByType: (type: "website" | "file" | "qna") => Source[];
   getSourceSizes: (sources: Source[]) => number;
   getTotalSize: (sources: Source[]) => number;
 };
@@ -24,8 +25,9 @@ export const useDataSourcesStore = create<DataSourcesStore>((set, get) => ({
     set((state) => ({
       sources: state.sources.map((s) => (s.src === source.src ? source : s)),
     })),
+  setSources: (sources) => set({ sources }),
   getSources: () => get().sources,
-  getSourcesByType: (type: "url" | "file" | "qna") =>
+  getSourcesByType: (type: "website" | "file" | "qna") =>
     get().sources.filter((s) => s.type === type),
   getSourceSizes: (sources: Source[]) =>
     sources.reduce((acc, source) => acc + source.size, 0),

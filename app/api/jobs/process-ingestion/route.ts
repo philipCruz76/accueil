@@ -1,17 +1,16 @@
 import db from "@/app/lib/db";
 import { IngestionService } from "@/app/lib/services/ingestion.service";
+import { Document } from "@/prisma/generated/client";
 import { verifySignatureAppRouter } from "@upstash/qstash/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 
 async function handler(request: NextRequest) {
   try {
-    const { jobId, userId, agentId, urls, qa } = await request.json();
+    const { jobId, userId, agentId } = await request.json();
     console.log("Processing ingestion job:", {
       jobId,
       userId,
       agentId,
-      urls,
-      qa,
     });
 
     // Update job status
@@ -31,82 +30,94 @@ async function handler(request: NextRequest) {
 
     const allDocuments = [];
 
-    {
-      /** 
-    if(files){
-// Process files
-for (const fileData of files) {
-  try {
-    const buffer = Buffer.from(fileData.data, "base64");
-    const file = new File([buffer], fileData.name, { type: fileData.type });
+    const agentTrainingDocuments = await db.document.findMany({
+      where: {
+        agentId: agentId,
+        status: "pending",
+      },
+    });
 
-    if (file.type === "application/pdf") {
-      const docs = await ingestionService.processPDF(file);
-      allDocuments.push(...docs);
-    } else if (file.type === "text/plain") {
-      const docs = await ingestionService.processTextFile(file);
-      allDocuments.push(...docs);
-    }
-  } catch (error) {
-    console.error(`Èrror processing file ${fileData.name}: `, error);
-  }
-}
-    }
-    */
-    }
+    let fileDocuments: Document[] = [];
+    let webDocuments: Document[] = [];
+    let qnaDocuments: Document[] = [];
 
-    if (urls[0] !== null) {
-      // Process URSs
-      for (const url of urls) {
+    agentTrainingDocuments.map((doc) => {
+      if (doc.sourceType === "pdf" || doc.sourceType === "text") {
+        fileDocuments.push(doc);
+      }
+      if (doc.sourceType === "url") {
+        webDocuments.push(doc);
+      }
+      if (doc.sourceType === "qna") {
+        qnaDocuments.push(doc);
+      }
+    });
+
+    if (fileDocuments.length > 0) {
+      // Process files
+      for (const fileData of fileDocuments) {
         try {
-          const docs = await ingestionService.processWebsite(url, agentId);
-
+          const docs = await ingestionService.prepareFileDocuments(fileData);
           allDocuments.push(...docs);
         } catch (error) {
-          console.error(`Error processing URL ${url}:`, error);
+          console.error(`Èrror processing file ${fileData.title}: `, error);
         }
       }
     }
 
-    // Process Q&A
-    if (qa && qa.length > 0) {
-      const docs = await ingestionService.processQA(qa);
-      allDocuments.push(...docs);
+    if (webDocuments.length > 0) {
+      // Process URSs
+      for (const url of webDocuments) {
+        try {
+          const urlDoc = await ingestionService.prepareUrlDocument(url);
+
+          allDocuments.push(urlDoc);
+        } catch (error) {
+          console.error(`Error processing URL ${url.source}:`, error);
+        }
+      }
+    }
+
+    if (qnaDocuments.length > 0) {
+      // Process Q&A
+      for (const qaDocs of qnaDocuments) {
+        try {
+          const qnaDoc = await ingestionService.prepareQnA(qaDocs);
+          allDocuments.push(qnaDoc);
+        } catch (error) {
+          console.error(`Error processing Q&A ${qaDocs.title}: `, error);
+        }
+      }
     }
 
     if (allDocuments.length > 0) {
-      {
-        /** This should be done only when user clicks on train agent. Then It will process all documents at once for piencone upload. Need to find a way to store  
-  // Ingest documents
-  const result = await ingestionService.ingestDocuments(
-    userId,
-    agentId,
-    allDocuments,
-    jobId,
-  );
+      // Ingest documents
+      const result = await ingestionService.ingestDocuments(
+        userId,
+        agentId,
+        allDocuments,
+        jobId,
+      );
 
-  await db.ingestionJob.update({
-    where: {
-      id: jobId,
-    },
-    data: {
-      status: result.success ? "completed" : "failed",
-      completedAt: new Date(),
-      documentsProcessed: result.count,
-      error: result.error,
-    },
-  });
-
-  */
-      }
       await db.ingestionJob.update({
         where: {
           id: jobId,
         },
         data: {
-          status: "completed",
+          status: result.success ? "completed" : "failed",
           completedAt: new Date(),
-          documentsProcessed: allDocuments.length,
+          documentsProcessed: result.count,
+          error: result.error,
+        },
+      });
+
+      await db.document.updateMany({
+        where: {
+          agentId,
+          status: "pending",
+        },
+        data: {
+          status: "processed",
         },
       });
     }

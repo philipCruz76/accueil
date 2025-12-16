@@ -1,4 +1,5 @@
 "use server";
+import Sidebar from "@/app/components/navigation/Sidebar";
 import { auth } from "@/app/lib/auth";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -21,5 +22,10 @@ export default async function UserDashboard({
     redirect("/");
   }
 
-  return <div>{children}</div>;
+  return (
+    <div className="flex">
+      <Sidebar />
+      <div>{children}</div>
+    </div>
+  );
 }
